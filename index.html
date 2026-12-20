@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FocusIQ</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="insights.css">
+  <script defer src="report.js"></script>
+  <script defer src="insights.js"></script>
   <script defer src="script.js"></script>
 </head>
 <body>
@@ -44,6 +47,66 @@
       <progress id="taskProgress" aria-label="Task completion"></progress>
       <div class="tabs" id="filters"><button>Pending</button><button>Completed</button></div>
       <div id="taskList"></div>
+    </section>
+    <section hidden id="insights" aria-labelledby="insightsTitle">
+      <div class="insightHeader">
+        <h1 id="insightsTitle">Insights</h1>
+        <div class="insightTools">
+          <div class="insightSelect glass">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4"/></svg>
+            <select id="insightPeriod" aria-label="Date range">
+              <option value="1">Today</option>
+              <option value="7" selected>Last 7 days</option>
+              <option value="30">Last 30 days</option>
+              <option value="0">All time</option>
+            </select>
+          </div>
+          <div class="insightSelect glass">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5q5-2 10 1 5-3 10-1v15q-5-2-10 1-5-3-10-1z M12 6v15"/></svg>
+            <select id="insightSubject" aria-label="Subject"><option value="">All subjects</option></select>
+          </div>
+          <details id="insightExport">
+            <summary class="glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/></svg>Export</summary>
+            <div class="glass">
+              <button data-export="pdf">Export PDF</button>
+              <button data-export="csv">Export CSV</button>
+              <button data-export="json">Export JSON</button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div id="insightOverview" aria-live="polite"></div>
+      <div class="insightGrid">
+        <article class="glass">
+          <h2>Daily study duration</h2>
+          <div id="dailyStudy"></div>
+        </article>
+        <article class="glass">
+          <h2>Subject distribution</h2>
+          <div id="subjectStudy"></div>
+        </article>
+        <article class="glass">
+          <h2>Focus rating trend</h2>
+          <div id="focusTrend"></div>
+        </article>
+        <article class="glass">
+          <h2>Distractions</h2>
+          <div id="distractionStudy"></div>
+        </article>
+        <article class="glass">
+          <h2>Study activity</h2>
+          <div id="activityStudy"></div>
+        </article>
+        <article class="glass">
+          <h2>Most productive hours</h2>
+          <div id="hourlyStudy"></div>
+        </article>
+        <article class="glass" id="observations">
+          <h2>Smart insights</h2>
+          <div id="insightNotes"></div>
+        </article>
+      </div>
+      <div class="insightFoot"><span>Study time includes interrupted focus sessions. Days use local finish dates.</span><span id="insightTasks"></span></div>
     </section>
     <section hidden class="glass card" id="stats"></section>
   </main>
@@ -151,5 +214,6 @@
     <button class="primary" id="stopBreakAlarm">Stop alarm</button>
   </dialog>
   <output hidden></output>
+  <div id="chartTooltip" role="tooltip" hidden></div>
 </body>
 </html>

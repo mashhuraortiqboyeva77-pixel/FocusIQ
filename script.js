@@ -33,14 +33,7 @@ function session(start, seconds, subject, task = null) {
     tab_away_count:0, time_away_seconds:0, completion_status:'active', session_note:''
   };
 }
-// Keep the previous date and minutes fields for existing reports.
-for (const item of state.sessions) {
-  if (item.session_id) continue;
-  const seconds = item.minutes*60;
-  Object.assign(item,session(item.date-seconds*1000,seconds,item.subject),{
-    actual_duration:seconds,end_time:item.date,completion_status:'completed',legacy:true
-  });
-}
+// Older sessions are normalized for display only, leaving the saved records intact.
 if (!state.mode && !state.active && (state.end || state.remaining<duration())) {
   const start = (state.end || Date.now()+state.remaining)-duration();
   state.active = session(start,duration()/1000,state.subject);
@@ -706,7 +699,8 @@ const day = date => new Date(date).toDateString();
 let today;
 function progress() {
   today = day(Date.now());
-  const sessions = state.sessions;
+  const recorded = Insights.records(state);
+  const sessions = recorded.filter(item => item.completion_status === 'completed');
   const total = list => list.reduce((sum,item) => sum+item.minutes,0);
   const studied = total(sessions.filter(item => day(item.date)===today));
   $('#goal span').textContent = format(studied)+' / '+format(state.goal);
@@ -718,19 +712,12 @@ function progress() {
   $('#taskProgress').max = state.tasks.length || 1;
   $('#taskProgress').value = done;
   if (!page || page===3) return;
-  $('#stats').innerHTML = '<h2>'+pages[page].textContent+'</h2>';
   if (page===1) {
-    row('Today',format(studied));
-    row('All time',format(total(sessions)));
-    row('Focus sessions',sessions.length);
-    if (state.tasks.length) row('Tasks completed',taskCount);
-    const rated = sessions.filter(item => item.focus_rating);
-    if (rated.length) row('Average focus',(rated.reduce((n,item) => n+item.focus_rating,0)/rated.length).toFixed(1)+' / 5');
-    for (const subject of state.subjects) {
-      const minutes = total(sessions.filter(item => item.subject===subject));
-      if (minutes) row(subject,format(minutes));
-    }
-  } else if (!sessions.length) {
+    Insights.render(recorded, state.tasks.length ? taskCount : '');
+    return;
+  }
+  $('#stats').innerHTML = '<h2>'+pages[page].textContent+'</h2>';
+  if (!sessions.length) {
     $('#stats').insertAdjacentHTML('beforeend','<p>Completed focus sessions will appear here.</p>');
   } else {
     for (const item of sessions) {
@@ -755,7 +742,8 @@ function render() {
   select(modes,state.mode);
   select(all('#dots button'),state.mode);
   $('#timer').hidden = page!==0;
-  $('#stats').hidden = page!==1 && page!==2;
+  $('#insights').hidden = page!==1;
+  $('#stats').hidden = page!==2;
   $('#tasks').hidden = page!==3;
   trackingUI();
   if (page===3) showTasks();
