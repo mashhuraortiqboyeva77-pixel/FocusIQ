@@ -24,7 +24,7 @@
 <body>
   <div id="scene"></div>
   <header>
-    <strong><img src="./assets/icons/icon-192.png" width="40" height="40" alt="">FocusIQ</strong>
+    <strong><img src="./assets/icons/icon-192.png" width="40" height="40" alt=""><span role="heading" aria-level="1">FocusIQ</span></strong>
     <nav class="tabs glass" aria-label="Main navigation">
       <button><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m0 8V9m6-1 2-2"/></svg>Timer</button>
       <button><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>Insights</button>
@@ -127,7 +127,7 @@
     <section hidden class="glass card" id="stats"></section>
   </main>
   <footer>
-    <button id="goal" title="Edit daily goal"><b>Today</b><span></span><progress></progress></button>
+    <button id="goal" title="Edit daily goal"><b>Today</b><span></span><progress aria-label="Daily study goal"></progress></button>
     <div class="tools dock">
       <button id="installApp" hidden class="glass" aria-label="Install App" title="Install App">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/></svg>
@@ -186,8 +186,8 @@
     <small role="status" id="mixStatus"></small>
     <a href="assets/audio/credits.html" target="_blank" rel="noopener">Sound credits</a>
   </dialog>
-  <dialog class="glass" id="background">
-    <div class="heading"><h2>Background</h2><button title="Close" onclick="this.closest('dialog').close()">×</button></div>
+  <dialog class="glass" id="background" aria-labelledby="backgroundTitle">
+    <div class="heading"><h2 id="backgroundTitle">Background</h2><button aria-label="Close background settings" title="Close" onclick="this.closest('dialog').close()">×</button></div>
     <div id="photos">
       <button title="Alpine lake" style="background-image:url(lake.png)"></button>
       <button title="Forest" style="background-image:url(forest.png)"></button>
@@ -200,7 +200,7 @@
     <label>Brightness<input type="range" id="brightness" min="25" max="145"></label>
     <label>Transparency<input type="range" id="transparency" max="95"></label>
   </dialog>
-  <dialog id="editor" class="glass">
+  <dialog id="editor" class="glass" aria-labelledby="question">
     <form>
       <h2 id="question"></h2>
       <input id="value" required aria-labelledby="question">

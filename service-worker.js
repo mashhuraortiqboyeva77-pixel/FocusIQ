@@ -1,6 +1,6 @@
 // Bump this version whenever a file in the offline bundle changes. A new
 // worker waits for existing windows to close before retiring their cache.
-const version = 'v3';
+const version = 'v4';
 const scope = self.registration.scope;
 const prefix = 'focusiq:' + scope + ':';
 const cacheName = prefix + version;
