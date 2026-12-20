@@ -1,0 +1,167 @@
+/* Mobile navigation uses the same four controls as the desktop header. */
+nav svg {display:none}
+.taskCheck {margin:0; cursor:pointer}
+nav svg,#installApp svg {fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round}
+#installApp {min-height:44px; padding:0 16px; font-size:15px; white-space:nowrap}
+#iosInstall {padding:24px; text-align:center; background-color:#202a43df}
+#iosInstall img {border-radius:14px; margin-bottom:10px}
+#iosInstall ol {text-align:left; padding-left:22px; line-height:1.5}
+#iosInstall li {margin:10px 0}
+#iosInstall .primary {width:100%; min-height:46px}
+
+@media (max-width:768px), (pointer:coarse) and (max-height:500px) and (max-width:960px) {
+  :root {
+    --safeTop:env(safe-area-inset-top,0px);
+    --safeBottom:env(safe-area-inset-bottom,0px);
+    --safeLeft:max(12px,env(safe-area-inset-left,0px));
+    --safeRight:max(12px,env(safe-area-inset-right,0px));
+    --navSpace:calc(90px + var(--safeBottom));
+    scroll-padding-block:calc(var(--safeTop) + 10px) var(--navSpace);
+    -webkit-text-size-adjust:100%;
+  }
+  body {
+    min-height:100vh; min-height:100dvh;
+    padding:calc(var(--safeTop) + 12px) var(--safeRight) var(--navSpace) var(--safeLeft);
+    grid-template-columns:minmax(0,1fr);
+  }
+  button,select,summary,label {touch-action:manipulation; -webkit-tap-highlight-color:transparent}
+  button,summary,.tabs button,#tracking label,.taskLine button,#manual,.study .actions button,
+  .soundRow button,#alarmRepeats button,#stopAlarm,#insights .subjectKey {min-height:44px}
+  header {flex-wrap:nowrap; gap:6px}
+  header [data-unavailable] {display:none}
+  header strong {font-size:22px}
+  header i {height:26px; width:26px}
+  header .round,.dock .round {min-width:44px}
+  nav.tabs {
+    display:flex; position:fixed; z-index:12; left:var(--safeLeft); right:var(--safeRight);
+    margin:auto; bottom:calc(var(--safeBottom) + 10px); transform:none;
+    width:auto; max-width:510px; padding:5px; border-radius:32px;
+    background:linear-gradient(145deg,#ffffff22,transparent 65%),rgb(35 43 70 / calc(.56 + var(--alpha)*.32));
+    box-shadow:inset 0 1px 3px #ffffff66,0 6px 26px #0c173e55;
+    backdrop-filter:blur(19px) saturate(140%);
+  }
+  nav.tabs button {flex-direction:column; gap:3px; height:56px; font-size:12px; min-width:0; border-radius:26px}
+  nav svg {display:block; width:22px; height:22px}
+  nav.tabs button.active {background:#fff3}
+  main {min-width:0; padding:clamp(10px,2.4svh,24px) 0}
+  .card,#tasks,#stats {
+    width:min(100%,500px); min-width:0; max-width:100%;
+    border-radius:clamp(28px,9vw,44px);
+    -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px) saturate(115%);
+  }
+  #timer {padding:clamp(14px,3svh,30px) clamp(12px,4vw,25px)}
+  #modes {margin:0; font-size:clamp(13px,3.8vw,16px)}
+  #subject {margin:clamp(6px,2svh,20px) auto 4px; font-size:clamp(17px,4.7vw,21px)}
+  #prev,#next {min-width:44px; min-height:52px}
+  #time {font-size:25cqw; line-height:1.25}
+  #dots {margin:2px 0 clamp(5px,1.3svh,14px)}
+  #dots button {width:44px; height:44px}
+  #dots button:after {width:9px; height:9px}
+  #start {width:60%; padding-inline:10px}
+  #tracking {margin:clamp(10px,2svh,20px) 0 0; gap:10px; font-size:13px; flex-wrap:wrap}
+  #manual {font-size:inherit; padding:7px 10px}
+  #tracking label {gap:6px}
+  #tracking input {width:20px; height:20px}
+  #stats,#tasks {max-height:none; overflow:visible; font-size:16px; padding:18px}
+  #stats .row {display:grid; grid-template-columns:minmax(0,1fr) auto}
+  .taskLine {flex-wrap:wrap; gap:6px}
+  .taskLine b {min-width:0}
+  .taskLine span {min-width:64px}
+  .taskLine button {min-width:44px; padding:7px 10px}
+  #taskList .taskCheck {width:40px; min-height:44px; margin:0; justify-content:center}
+  #taskList .taskCheck input {width:25px; height:25px}
+  #goal {width:min(265px,100%); min-width:0; font-size:clamp(13px,3.6vw,18px); gap:8px 6px; grid-template-columns:auto minmax(0,1fr)}
+  footer {gap:10px; min-width:0}
+  .dock {gap:6px; flex:none}
+  .dock #settings,.dock #headphones {font-size:16px}
+  #installApp {padding:0 11px; font-size:13px; gap:5px}
+  #installApp svg {width:18px}
+  footer:has(#installApp:not([hidden])) #goal {display:flex; flex-direction:column; gap:3px; align-items:flex-start}
+  footer:has(#installApp:not([hidden])) #goal progress {margin-top:4px}
+  output {bottom:var(--navSpace); z-index:14; max-width:90vw; padding:14px}
+  /* Keep every sheet scrollable with the home indicator and keyboard visible. */
+  body dialog.glass {
+    box-sizing:border-box; margin:auto;
+    inset:var(--safeTop) var(--safeRight) var(--safeBottom) var(--safeLeft);
+    max-height:calc(100dvh - var(--safeTop) - var(--safeBottom) - 24px);
+    max-width:calc(100vw - var(--safeLeft) - var(--safeRight));
+    overflow:auto; overscroll-behavior:contain; scroll-padding:16px;
+  }
+  body:has(dialog[open]) {overflow:hidden}
+  .heading button:not(.primary) {width:44px}
+  #background,#editor,#mixer,dialog.study {padding:18px}
+  #background label {margin-top:10px; font-size:15px; gap:10px}
+  #background input[type=range],#alarmVolume,#mixer input {height:44px; touch-action:pan-y}
+  #mixer a {display:grid; place-items:center; min-height:44px; margin-top:4px}
+  #value,.study input,.study textarea,.study select,.insightSelect select {font-size:16px}
+  .study label,.study form {min-width:0; grid-template-columns:minmax(0,1fr)}
+  #review label span {min-height:44px}
+  #review #choices label,#taskReview label {scroll-margin-block:14px}
+  .study .actions button:not(.primary),#editor .actions button:not(.primary) {padding:0 12px}
+  /* Allow long charts to scroll within their card, keeping the page width fixed. */
+  #insights .glass,.glass,.tabs {
+    -webkit-backdrop-filter:blur(16px) saturate(125%); backdrop-filter:blur(16px) saturate(125%);
+  }
+  #insights article {animation:none}
+  #insights .plotPoint {min-height:0}
+  #insights .plotScroll,#insights .heatScroll {overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch}
+  #insights .heatGrid {grid-template-rows:repeat(8,24px); grid-auto-columns:minmax(24px,1fr)}
+  #insights .heatLabels {grid-template-rows:repeat(7,24px); padding-top:28px; align-items:center}
+  #insights .heatCell {min-height:0}
+  #chartTooltip {max-width:calc(100vw - var(--safeLeft) - var(--safeRight)); z-index:15}
+  #insightExport button {min-height:46px}
+  .metricValue {max-width:100%; overflow-wrap:anywhere}
+  .subjectRing b {font-size:15px}
+}
+@media (max-width:370px) {
+  #installApp {padding:0; width:44px}
+  #installApp span {display:none}
+  #tracking {font-size:12px; gap:6px}
+  #manual {padding:6px}
+  #tasks .primary {padding-inline:14px}
+  .taskLine button {padding-inline:7px}
+  .insightSelect select {font-size:15px}
+  #mixer,#taskDialog,#rating {padding:14px}
+}
+@media (max-width:539px) and (max-height:680px) {
+  body {padding-top:calc(6px + var(--safeTop)); --navSpace:calc(74px + var(--safeBottom))}
+  nav.tabs {padding:3px; bottom:calc(6px + var(--safeBottom))}
+  nav.tabs button {height:51px}
+  main {padding:8px 0}
+  #timer {padding-block:12px}
+  #subject {margin:4px auto 0}
+  #dots {margin:0}
+  #tracking {margin-top:6px}
+}
+/* Side-by-side controls give short landscape viewports room for the timer. */
+@media (min-width:540px) and (max-width:768px) and (max-height:500px),
+       (min-width:540px) and (max-width:960px) and (max-height:500px) and (pointer:coarse) {
+  body,body:has(#insights:not([hidden])) {--navSpace:calc(64px + var(--safeBottom)); padding-top:calc(var(--safeTop) + 5px)}
+  nav.tabs {bottom:calc(5px + var(--safeBottom)); padding:3px; max-width:560px}
+  nav.tabs button {height:44px; flex-direction:row; gap:6px; font-size:13px}
+  nav svg {width:19px; height:19px}
+  body:has(#timer:not([hidden])) {
+    grid-template-columns:minmax(0,1fr) clamp(164px,29vw,228px);
+    grid-template-areas:"timer brand" "timer dock"; grid-template-rows:1fr 1fr;
+    column-gap:12px; align-items:center;
+  }
+  body:has(#timer:not([hidden])) main {grid-area:timer; padding:0}
+  body:has(#timer:not([hidden])) header {grid-area:brand; flex-direction:column; gap:10px}
+  body:has(#timer:not([hidden])) footer {grid-area:dock; flex-direction:column; gap:8px}
+  #timer {padding:4px 12px; border-radius:30px}
+  #subject,#tracking {margin:0}
+  #subject {display:flex; margin:auto}
+  #taskName {font-size:12px}
+  #time {font-size:min(21cqw,16svh); line-height:1.05}
+  #dots {display:none}
+  #start,#timer #reset {height:44px; font-size:18px}
+  #tracking {font-size:12px; gap:7px; padding-top:3px}
+  #manual {padding:4px 8px}
+  #installApp {width:44px; padding:0}
+  #installApp span {display:none}
+  #goal {font-size:14px}
+  footer:has(#installApp:not([hidden])) #goal {display:grid; gap:4px}
+}
+@media (display-mode:standalone) {
+  #installApp {display:none}
+}

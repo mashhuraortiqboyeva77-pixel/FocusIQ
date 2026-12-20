@@ -531,7 +531,7 @@ const Insights = (() => {
     };
   }
 
-  function csvField(value) {
+  function csvField(value) {55
     if (value==null) return '';
     let text = typeof value==='object' ? JSON.stringify(value) : String(value);
     // Keep user-entered notes and subjects from running as spreadsheet formulas.

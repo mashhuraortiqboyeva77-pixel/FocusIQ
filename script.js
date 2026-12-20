@@ -8,7 +8,8 @@ const photos = all('#photos button');
 function read(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
-const state = JSON.parse(read('focusIQ')) || {
+let lastSaved = read('focusIQ');
+const state = JSON.parse(lastSaved) || {
   minutes:[25,5,15], mode:0, remaining:1500000, end:0,
   subject:'SQL practice', subjects:['SQL practice','Mathematics','Reading','Writing'],
   sessions:[], goal:120, sound:true, photo:0, blur:0, brightness:100, transparency:77
@@ -53,7 +54,9 @@ function closeAway() {
 }
 function visibility() {
   if (!document.hidden) {
+    restoreSavedState();
     updateBell();
+    if (day(Date.now())!==today) progress();
     if (state.end && audio?.state !== 'running') prepareSound();
   }
   tick();
@@ -80,7 +83,9 @@ function finishSession(complete) {
     item.minutes = item.actual_duration/60;
     state.sessions.unshift(item);
     requestAnimationFrame(() => reviewSession(item));
-  } else if (item.actual_duration>0) state.interrupted.unshift(item);
+  } else if (item.actual_duration>0 && !state.interrupted.some(saved => saved.session_id === item.session_id)) {
+    state.interrupted.unshift(item);
+  }
 }
 
 const ratings = ['😵 Very distracted','😕 Distracted','😐 Average','🙂 Focused','🤩 Deep focus'];
@@ -149,7 +154,7 @@ function updateTotals() {
     element.textContent = elapsedText(totals.get(element.dataset.total)||0)+' spent';
   }
 }
-setInterval(() => { if (page===3 && state.end) updateTotals(); },1000);
+setInterval(() => { if (!document.hidden && page===3 && state.end) updateTotals(); },1000);
 function editTask(task) {
   const form = $('#taskForm');
   const fields = form.elements;
@@ -215,7 +220,7 @@ function showTasks() {
   list.replaceChildren();
   for (const task of state.tasks.filter(task => task.done===completedFilter)) {
     const entry = document.createElement('article');
-    entry.innerHTML = `<div class="taskLine"><input type="checkbox"><b></b><small></small></div>
+    entry.innerHTML = `<div class="taskLine"><label class="taskCheck"><input type="checkbox"></label><b></b><small></small></div>
       <p></p><div class="taskLine"><span></span><button>Focus</button><button>Edit</button><button>Delete</button></div>`;
     const get = selector => entry.querySelector(selector);
     get('b').textContent = task.title;
@@ -257,8 +262,35 @@ function notify(text, success = false) {
   messageTimeout = setTimeout(() => box.hidden = true, 3500);
 }
 function save() {
-  try { localStorage.setItem('focusIQ', JSON.stringify(state)); }
+  try {
+    const snapshot = JSON.stringify(state);
+    if (snapshot === lastSaved) return;
+    localStorage.setItem('focusIQ', snapshot);
+    lastSaved = snapshot;
+  }
   catch { notify('Storage unavailable. Changes apply to this tab only.'); }
+}
+
+// A suspended page can return with an old timer after a different window
+// paused or completed it. Read the newest snapshot without writing it back.
+function restoreSavedState() {
+  const snapshot = read('focusIQ');
+  if (!snapshot || snapshot === lastSaved) return;
+  const latest = JSON.parse(snapshot);
+  const rearm = latest.end !== state.end || latest.sound !== state.sound ||
+    latest.alarmTone !== state.alarmTone || latest.alarmRepeats !== state.alarmRepeats ||
+    latest.alarmVolume !== state.alarmVolume;
+  if (rearm) {
+    clearTimeout(deadlineTimer);
+    stopAlarm();
+  }
+  lastSaved = snapshot;
+  Object.assign(state,latest);
+  updateSoundSettings();
+  updateBell();
+  appearance();
+  render(false);
+  if (rearm && state.end) armTimer();
 }
 
 // Small inline icons keep the app usable offline.
@@ -273,23 +305,28 @@ $('#next').innerHTML = icon('M9 4l8 8-8 8');
 $('#subject').insertAdjacentHTML('afterbegin',icon('M2 5q5-2 10 1 5-3 10-1v15q-5-2-10 1-5-3-10-1z M12 6v15'));
 $('#subject').insertAdjacentHTML('beforeend',icon('M6 9l6 6 6-6'));
 $('#upload').insertAdjacentHTML('afterbegin',icon('M12 16V3m-5 5 5-5 5 5 M3 15v6h18v-6'));
+const enterFullscreen = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+$('#full').toggleAttribute('data-unavailable', !enterFullscreen);
+$('#notifications').toggleAttribute('data-unavailable', !window.Notification);
 $('#full').onclick = async () => {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else await enterFullscreen.call(document.documentElement);
   } catch { notify('Fullscreen is unavailable in this browser.'); }
 };
 
 // The timer has its own audio clock. The ambient mixer can pause independently.
+const AudioEngine = window.AudioContext || window.webkitAudioContext;
 let audio, alarm, preview, deadlineTimer;
 function canPlayTimerSound() {
   return state.sound && state.alarmVolume > 0;
 }
 function prepareSound() {
-  if (!canPlayTimerSound() || !window.AudioContext) return;
+  if (!canPlayTimerSound() || !AudioEngine) return;
   try {
     if (!audio || audio.state === 'closed') {
-      audio = new AudioContext();
+      audio = new AudioEngine();
       audio.onstatechange = () => {
         if (audio.state === 'running') syncAlarm();
       };
@@ -548,17 +585,21 @@ bell.onclick = async () => {
     updateBell();
   }
 };
-function notifyFocusComplete() {
+async function notifyFocusComplete() {
   if (!notificationsEnabled()) return;
+  const options = {
+    body:'Focus session completed! Time for a break.',
+    tag:'focusiq-'+state.end, silent:true
+  };
   try {
-    const alert = new Notification('FocusIQ', {
-      body:'Focus session completed! Time for a break.',
-      tag:'focusiq-'+state.end, silent:true
-    });
+    const alert = new Notification('FocusIQ',options);
     alert.onclick = () => { window.focus(); alert.close(); };
   } catch {
-    // Some mobile browsers expose Notification but disallow its constructor.
-    notify('Focus complete! Desktop notifications are unavailable here.');
+    // Mobile browsers may only support notifications from a service worker.
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      await registration.showNotification('FocusIQ',options);
+    } catch { notify('Focus complete! Notifications are unavailable here.'); }
   }
 }
 
@@ -612,8 +653,10 @@ $('#timer').ontouchend = event => {
   }
 };
 
-// Both the interval and the deadline callback use the same wall-clock timestamp.
+// Refresh at the next visible second instead of polling an idle timer.
+let displayTimer;
 function tick() {
+  clearTimeout(displayTimer);
   if (state.end) {
     state.remaining = state.end-Date.now();
     if (state.remaining<=0) {
@@ -621,11 +664,12 @@ function tick() {
       return;
     }
     syncAlarm();
+    displayTimer = setTimeout(tick,document.hidden ? state.remaining+1000 : (state.remaining-1)%1000+1);
   }
   const seconds = Math.ceil(state.remaining/1000);
   const time = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
-  $('#time').textContent = time;
-  document.title = time+' · FocusIQ';
+  if ($('#time').textContent !== time) $('#time').textContent = time;
+  if (document.title !== time+' · FocusIQ') document.title = time+' · FocusIQ';
 }
 $('#start').onclick = () => {
   if (state.end) {
@@ -643,11 +687,20 @@ $('#start').onclick = () => {
   render();
 };
 document.addEventListener('visibilitychange',visibility);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) visibility();
+});
+window.addEventListener('storage',event => {
+  if (event.key === 'focusIQ') restoreSavedState();
+  if (event.key === 'focusPhoto' && event.newValue) {
+    customPhoto(event.newValue);
+    appearance();
+  }
+});
 // A restored timer may need another gesture to unlock audio after a reload.
 document.addEventListener('click', () => {
   if (state.end && audio?.state === 'suspended') prepareSound();
 }, true);
-setInterval(tick,250);
 
 // Shared editor for duration, daily goal and subjects.
 function edit(title,current,apply,max) {
@@ -735,9 +788,13 @@ function progress() {
     }
   }
 }
-setInterval(() => { if (day(Date.now())!==today) progress(); },1000);
-pages.forEach((button,i) => button.onclick = () => { page=i; render(); });
-function render() {
+setInterval(() => { if (!document.hidden && day(Date.now())!==today) progress(); },30000);
+pages.forEach((button,i) => button.onclick = () => {
+  page = i;
+  render(false);
+  window.scrollTo(0,0);
+});
+function render(persist = true) {
   select(pages,page);
   select(modes,state.mode);
   select(all('#dots button'),state.mode);
@@ -752,7 +809,7 @@ function render() {
     icon('M6 4l14 8-14 8z','currentColor')+(state.remaining===duration() ? 'Start' : 'Resume');
   tick();
   progress();
-  save();
+  if (persist) save();
 }
 
 // Background preferences and local image upload.
@@ -796,7 +853,8 @@ $('#file').onchange = async event => {
     await image.decode();
     // Resize large photos before saving to limited browser storage.
     const canvas = document.createElement('canvas');
-    const scale = Math.min(1,1920/Math.max(image.width,image.height));
+    const limit = matchMedia('(max-width:768px)').matches ? 1440 : 1920;
+    const scale = Math.min(1,limit/Math.max(image.width,image.height));
     canvas.width = image.width*scale;
     canvas.height = image.height*scale;
     canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
@@ -833,7 +891,7 @@ const playMix = $('#playMix');
 const channels = {};
 let playing = false;
 let context, masterGain, pauseTimeout;
-const directFile = location.protocol === 'file:';
+const useNativeAudio = location.protocol === 'file:' || !AudioEngine;
 
 $('#headphones').innerHTML = icon('M3 14v-2a9 9 0 0 1 18 0v2 M3 13h4v8H5q-2 0-2-2Z M21 13h-4v8h2q2 0 2-2Z');
 $('#headphones').onclick = () => mixer.showModal();
@@ -851,7 +909,7 @@ async function loadTrack(id,name) {
   const channel = channels[id] = {};
   try {
     // Browsers block fetch() on file URLs. Native audio still supports local files.
-    if (directFile) {
+    if (useNativeAudio) {
       const player = channel.player = new Audio(url);
       player.loop = true;
       player.volume = 0;
@@ -862,7 +920,7 @@ async function loadTrack(id,name) {
     const response = await fetch(url);
     if (!response.ok) throw Error(response.status);
     const buffer = await context.decodeAudioData(await response.arrayBuffer());
-    const source = context.createBufferSource();
+    const source = channel.source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
     channel.gain = context.createGain();
@@ -870,10 +928,25 @@ async function loadTrack(id,name) {
     source.connect(channel.gain).connect(masterGain);
     source.start();
     fade(channel.gain,mix[id]/100,.7);
+    if (!mix[id]) releaseSilentTrack(id,channel);
   } catch {
     delete channels[id];
     $('#mixStatus').textContent = 'Could not play '+name+'. Pause and play to retry.';
   }
+}
+
+// A decoded loop can use tens of MB. Release it after the volume fades
+// to zero, unless the user moves the slider back up.
+function releaseSilentTrack(id,channel) {
+  if (channel.release) return;
+  channel.release = setTimeout(() => {
+    channel.release = null;
+    if (mix[id] || channels[id] !== channel) return;
+    channel.source.stop();
+    channel.source.disconnect();
+    channel.gain.disconnect();
+    delete channels[id];
+  },1500);
 }
 
 // Ease native player volume when opening index.html directly.
@@ -900,7 +973,10 @@ function updateMix() {
   for (const [id,name] of tracks) {
     const channel = channels[id];
     if (!channel && playing && mix[id]) loadTrack(id,name);
-    if (channel?.gain) fade(channel.gain,mix[id]/100,.35);
+    if (channel?.gain) {
+      fade(channel.gain,mix[id]/100,.35);
+      if (!mix[id]) releaseSilentTrack(id,channel);
+    }
     if (channel?.player) localFade(channel.player,level*mix[id]/100);
   }
   $('#headphones').classList.toggle('playing',playing);
@@ -912,9 +988,11 @@ function updateMix() {
 playMix.onclick = () => {
   clearTimeout(pauseTimeout);
   playing = !playing;
-  if (!directFile) {
+  if (!useNativeAudio) {
     if (!context) {
-      context = new AudioContext();
+      // The bundled recordings are 32 kHz. Avoid upsampling every mobile loop.
+      try { context = new AudioEngine({sampleRate:32000}); }
+      catch { context = new AudioEngine(); }
       masterGain = context.createGain();
       masterGain.gain.value = 0;
       masterGain.connect(context.destination);
