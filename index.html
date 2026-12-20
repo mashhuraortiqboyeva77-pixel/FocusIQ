@@ -1,0 +1,65 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FocusIQ</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="script.js"></script>
+</head>
+<body>
+  <div id="scene"></div>
+  <header>
+    <strong><i></i>FocusIQ</strong>
+    <nav class="tabs glass"><button>Timer</button><button>Insights</button><button>History</button></nav>
+    <div class="tools">
+      <button id="sound" class="glass round" title="Toggle completion sound"></button>
+      <button id="full" class="glass round" title="Toggle fullscreen"></button>
+    </div>
+  </header>
+  <main>
+    <section class="glass card" id="timer">
+      <div class="tabs" id="modes"><button>Focus</button><button>Short break</button><button>Long break</button></div>
+      <button id="subject" title="Choose subject"><span></span></button>
+      <div class="clock">
+        <button id="prev" title="Previous mode"></button>
+        <button id="time" title="Edit duration">25:00</button>
+        <button id="next" title="Next mode"></button>
+      </div>
+      <div id="dots"><button title="Focus"></button><button title="Short break"></button><button title="Long break"></button></div>
+      <div class="actions">
+        <button id="start" class="primary"></button>
+        <button id="reset" class="round glass" title="Reset timer"></button>
+      </div>
+    </section>
+    <section hidden class="glass card" id="stats"></section>
+  </main>
+  <footer>
+    <button id="goal" title="Edit daily goal"><b>Today</b><span></span><progress></progress></button>
+    <button id="settings" title="Background settings" class="glass round"></button>
+  </footer>
+  <dialog class="glass" id="background">
+    <div class="heading"><h2>Background</h2><button title="Close" onclick="this.closest('dialog').close()">×</button></div>
+    <div id="photos">
+      <button title="Alpine lake" style="background-image:url(lake.png)"></button>
+      <button title="Forest" style="background-image:url(forest.png)"></button>
+      <button title="Starry sky" style="background-image:url(stars.png)"></button>
+      <button hidden title="Your photo"></button>
+    </div>
+    <button id="upload">Upload photo</button>
+    <input hidden type="file" id="file" accept="image/*">
+    <label>Blur<input type="range" id="blur" max="30"></label>
+    <label>Brightness<input type="range" id="brightness" min="25" max="145"></label>
+    <label>Transparency<input type="range" id="transparency" max="95"></label>
+  </dialog>
+  <dialog id="editor" class="glass">
+    <form>
+      <h2 id="question"></h2>
+      <input id="value" required aria-labelledby="question">
+      <datalist id="subjects"></datalist>
+      <div class="actions"><button type="button" onclick="editor.close()">Cancel</button><button class="primary">Save</button></div>
+    </form>
+  </dialog>
+  <output hidden></output>
+</body>
+</html>
