@@ -286,3 +286,132 @@ if (photo) customPhoto(photo);
 else if (state.photo===3) state.photo=0;
 appearance();
 render();
+
+// Ambient sounds have their own audio context, independent of the timer.
+const tracks = [
+  ['rain','Gentle rain','M6 14a4 4 0 0 1 0-8 6 6 0 0 1 11 2 3 3 0 0 1 1 6H6 M8 17l-2 4m7-4-2 4m7-4-2 4'],
+  ['storm','Thunderstorm','M6 14a4 4 0 0 1 0-8 6 6 0 0 1 11 2 3 3 0 0 1 1 6h-2 M12 10l-4 6h6l-4 6'],
+  ['fireplace','Fireplace','M12 22C1 20 4 10 7 8l2 4q4-5 2-10c10 7 13 18 1 20Z M12 22q-5-2 1-8 4 6-1 8'],
+  ['birds','Forest birds','M2 19Q8 15 11 7a5 5 0 0 1 9 2l2 2-4 1Q15 22 2 19Z M16 8h.1 M7 16l5-3'],
+  ['waves','Ocean waves','M2 6q3-3 7 0t7 0 6 0 M2 12q3-3 7 0t7 0 6 0 M2 18q3-3 7 0t7 0 6 0'],
+  ['coffee-shop','Cozy coffee shop','M3 9h14v6q0 6-7 6t-7-6Z M17 10h2a3 3 0 0 1 0 6h-2 M7 6V3m5 3V3']
+];
+const mix = JSON.parse(read('focusMix')) || {
+  rain:55, storm:0, fireplace:0, birds:0, waves:0, 'coffee-shop':0, master:50
+};
+const mixer = $('#mixer');
+const playMix = $('#playMix');
+const channels = {};
+let playing = false;
+let context, masterGain, pauseTimeout;
+const directFile = location.protocol === 'file:';
+
+$('#headphones').innerHTML = icon('M3 14v-2a9 9 0 0 1 18 0v2 M3 13h4v8H5q-2 0-2-2Z M21 13h-4v8h2q2 0 2-2Z');
+$('#headphones').onclick = () => mixer.showModal();
+$('#closeMix').onclick = () => mixer.close();
+mixer.onclick = event => {
+  if (event.target === mixer && !mixer.matches(':hover')) mixer.close();
+};
+
+// On a web server, buffer loops run on the audio clock even in background tabs.
+function fade(node, value, seconds) {
+  node.gain.setTargetAtTime(value,context.currentTime,seconds/5);
+}
+async function loadTrack(id,name) {
+  const url = 'assets/audio/'+id+'.mp3';
+  const channel = channels[id] = {};
+  try {
+    // Browsers block fetch() on file URLs. Native audio still supports local files.
+    if (directFile) {
+      const player = channel.player = new Audio(url);
+      player.loop = true;
+      player.volume = 0;
+      await player.play();
+      updateMix();
+      return;
+    }
+    const response = await fetch(url);
+    if (!response.ok) throw Error(response.status);
+    const buffer = await context.decodeAudioData(await response.arrayBuffer());
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    channel.gain = context.createGain();
+    channel.gain.gain.value = 0;
+    source.connect(channel.gain).connect(masterGain);
+    source.start();
+    fade(channel.gain,mix[id]/100,.7);
+  } catch {
+    delete channels[id];
+    $('#mixStatus').textContent = 'Could not play '+name+'. Pause and play to retry.';
+  }
+}
+
+// Ease native player volume when opening index.html directly.
+function localFade(player,target) {
+  clearInterval(player.fader);
+  if (target && player.paused) player.play().catch(() => {
+    $('#mixStatus').textContent = 'Playback unavailable. Try opening FocusIQ over HTTP.';
+  });
+  const start = performance.now();
+  const from = player.volume;
+  player.fader = setInterval(() => {
+    const fraction = Math.min(1,(performance.now()-start)/450);
+    player.volume = from*(1-fraction)+target*fraction;
+    if (fraction===1) {
+      clearInterval(player.fader);
+      if (!target) player.pause();
+    }
+  },20);
+}
+
+function updateMix() {
+  const level = playing ? mix.master/100 : 0;
+  if (masterGain) fade(masterGain,level,.55);
+  for (const [id,name] of tracks) {
+    const channel = channels[id];
+    if (!channel && playing && mix[id]) loadTrack(id,name);
+    if (channel?.gain) fade(channel.gain,mix[id]/100,.35);
+    if (channel?.player) localFade(channel.player,level*mix[id]/100);
+  }
+  $('#headphones').classList.toggle('playing',playing);
+  playMix.textContent = playing ? 'Pause all' : 'Play all';
+  playMix.disabled = !playing && !tracks.some(([id]) => mix[id]);
+  $('#mixStatus').textContent = playMix.disabled ? 'Raise a sound to start your mix.' : '';
+}
+
+playMix.onclick = () => {
+  clearTimeout(pauseTimeout);
+  playing = !playing;
+  if (!directFile) {
+    if (!context) {
+      context = new AudioContext();
+      masterGain = context.createGain();
+      masterGain.gain.value = 0;
+      masterGain.connect(context.destination);
+    }
+    if (playing) context.resume();
+    else pauseTimeout = setTimeout(() => context.suspend(),750);
+  }
+  updateMix();
+};
+
+function addSlider([id,name,path]) {
+  const label = document.createElement('label');
+  label.innerHTML = icon(path)+name+'<span aria-hidden="true"></span><input type="range" min="0" max="100">';
+  const slider = label.querySelector('input');
+  slider.value = mix[id];
+  const percent = label.querySelector('span');
+  percent.textContent = mix[id]+'%';
+  slider.oninput = () => {
+    mix[id] = slider.valueAsNumber;
+    percent.textContent = mix[id]+'%';
+    updateMix();
+    try { localStorage.setItem('focusMix',JSON.stringify(mix)); }
+    catch { $('#mixStatus').textContent = 'Volume settings apply to this tab only.'; }
+  };
+  $(id==='master' ? '#master' : '#tracks').append(label);
+}
+tracks.forEach(addSlider);
+addSlider(['master','Master volume','M2 9h5l5-5v16l-5-5H2z M16 8q4 4 0 8 M19 5q7 7 0 14']);
+updateMix();

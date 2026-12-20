@@ -36,8 +36,22 @@
   </main>
   <footer>
     <button id="goal" title="Edit daily goal"><b>Today</b><span></span><progress></progress></button>
-    <button id="settings" title="Background settings" class="glass round"></button>
+    <div class="tools dock">
+      <button id="headphones" class="glass round" title="Ambient sounds" aria-haspopup="dialog"></button>
+      <button id="settings" title="Background settings" class="glass round"></button>
+    </div>
   </footer>
+  <dialog id="mixer" class="glass" aria-labelledby="mixTitle">
+    <div class="heading">
+      <h2 id="mixTitle">Ambient sounds</h2>
+      <button id="closeMix" aria-label="Close mixer">×</button>
+    </div>
+    <div id="tracks"></div>
+    <div id="master"></div>
+    <button class="primary" id="playMix">Play all</button>
+    <small role="status" id="mixStatus"></small>
+    <a href="assets/audio/credits.html" target="_blank" rel="noopener">Sound credits</a>
+  </dialog>
   <dialog class="glass" id="background">
     <div class="heading"><h2>Background</h2><button title="Close" onclick="this.closest('dialog').close()">×</button></div>
     <div id="photos">
