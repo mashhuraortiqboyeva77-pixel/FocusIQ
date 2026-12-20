@@ -1,6 +1,6 @@
 // Bump this version whenever a file in the offline bundle changes. A new
 // worker waits for existing windows to close before retiring their cache.
-const version = 'v1';
+const version = 'v3';
 const scope = self.registration.scope;
 const prefix = 'focusiq:' + scope + ':';
 const cacheName = prefix + version;
@@ -9,7 +9,7 @@ const assets = [
   'pwa.js','script.js','insights.js','report.js',
   'lake.png','forest.png','stars.png',
   'assets/icons/icon-192.png','assets/icons/icon-512.png',
-  'assets/icons/apple-touch-icon.png','assets/icons/apple-167.png','assets/icons/apple-152.png',
+  'assets/icons/apple-touch-icon.png',
   'assets/audio/credits.html','assets/audio/rain.mp3','assets/audio/storm.mp3',
   'assets/audio/fireplace.mp3','assets/audio/birds.mp3','assets/audio/waves.mp3',
   'assets/audio/coffee-shop.mp3','assets/pdf/jspdf.umd.min.js','assets/pdf/lato.js'

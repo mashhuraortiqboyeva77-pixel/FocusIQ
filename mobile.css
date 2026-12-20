@@ -29,8 +29,8 @@ nav svg,#installApp svg {fill:none; stroke:currentColor; stroke-width:1.9; strok
   .soundRow button,#alarmRepeats button,#stopAlarm,#insights .subjectKey {min-height:44px}
   header {flex-wrap:nowrap; gap:6px}
   header [data-unavailable] {display:none}
-  header strong {font-size:22px}
-  header i {height:26px; width:26px}
+  header strong {font-size:22px; gap:9px}
+  header strong img {height:35px; width:35px}
   header .round,.dock .round {min-width:44px}
   nav.tabs {
     display:flex; position:fixed; z-index:12; left:var(--safeLeft); right:var(--safeRight);

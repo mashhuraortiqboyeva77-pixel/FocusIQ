@@ -13,7 +13,8 @@ svg {width:1.35em; height:1.35em; flex:none}
 header,footer,.heading,.clock,label,.row {display:flex; align-items:center; justify-content:space-between}
 strong,.tools,.actions,#dots,.tabs,main {display:flex; align-items:center; justify-content:center; gap:16px}
 strong {font-size:26px; letter-spacing:-1px}
-i {width:30px; height:30px; border-radius:50%; background:linear-gradient(110deg,white,#ffffff99); box-shadow:13px 0 #ffffff66; margin-right:10px}
+header strong {gap:11px}
+header strong img {display:block; border-radius:24%}
 .glass,.tabs {
   border-radius:99px; border:1px solid #ffffff50;
   background:linear-gradient(145deg,#ffffff22,transparent 40%,#ffffff12),rgb(102 106 140 / var(--alpha));

@@ -669,7 +669,7 @@ function tick() {
   const seconds = Math.ceil(state.remaining/1000);
   const time = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
   if ($('#time').textContent !== time) $('#time').textContent = time;
-  if (document.title !== time+' · FocusIQ') document.title = time+' · FocusIQ';
+  updatePageTitle();
 }
 $('#start').onclick = () => {
   if (state.end) {
