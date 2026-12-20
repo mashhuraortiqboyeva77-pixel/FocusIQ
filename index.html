@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -11,9 +11,10 @@
   <div id="scene"></div>
   <header>
     <strong><i></i>FocusIQ</strong>
-    <nav class="tabs glass"><button>Timer</button><button>Insights</button><button>History</button></nav>
+    <nav class="tabs glass"><button>Timer</button><button>Insights</button><button>History</button><button>Tasks</button></nav>
     <div class="tools">
-      <button id="sound" class="glass round" title="Toggle completion sound"></button>
+      <button id="sound" class="glass round" title="Timer sound settings" aria-haspopup="dialog" aria-controls="soundSettings"></button>
+      <button id="notifications" class="glass round" title="Enable desktop notifications" aria-label="Desktop notifications" aria-pressed="false"></button>
       <button id="full" class="glass round" title="Toggle fullscreen"></button>
     </div>
   </header>
@@ -21,6 +22,7 @@
     <section class="glass card" id="timer">
       <div class="tabs" id="modes"><button>Focus</button><button>Short break</button><button>Long break</button></div>
       <button id="subject" title="Choose subject"><span></span></button>
+      <div id="taskName" hidden></div>
       <div class="clock">
         <button id="prev" title="Previous mode"></button>
         <button id="time" title="Edit duration">25:00</button>
@@ -31,6 +33,17 @@
         <button id="start" class="primary"></button>
         <button id="reset" class="round glass" title="Reset timer"></button>
       </div>
+      <div id="tracking">
+        <button id="manual" title="Log a manual distraction">+ Distraction <b>0</b></button>
+        <label title="Count tab switches and time away during focus"><input id="auto" type="checkbox">Track tab switches</label>
+      </div>
+    </section>
+    <section hidden class="glass card" id="tasks">
+      <div class="heading"><h2>Tasks</h2><button class="primary" id="addTask">+ New task</button></div>
+      <p id="taskSummary"></p>
+      <progress id="taskProgress" aria-label="Task completion"></progress>
+      <div class="tabs" id="filters"><button>Pending</button><button>Completed</button></div>
+      <div id="taskList"></div>
     </section>
     <section hidden class="glass card" id="stats"></section>
   </main>
@@ -41,6 +54,34 @@
       <button id="settings" title="Background settings" class="glass round"></button>
     </div>
   </footer>
+  <dialog id="soundSettings" class="glass" aria-labelledby="soundTitle">
+    <div class="heading">
+      <h2 id="soundTitle">Timer sounds</h2>
+      <button id="closeSound" aria-label="Close sound settings">×</button>
+    </div>
+    <div id="toneOptions" role="group" aria-label="Completion sound">
+      <div class="soundRow">
+        <label><input type="radio" name="timerTone" value="chime">Soft Chime</label>
+        <button type="button" aria-label="Preview Soft Chime">Preview</button>
+      </div>
+      <div class="soundRow">
+        <label><input type="radio" name="timerTone" value="piano">Piano</label>
+        <button type="button" aria-label="Preview Piano">Preview</button>
+      </div>
+      <div class="soundRow">
+        <label><input type="radio" name="timerTone" value="classic">Classic Alarm</label>
+        <button type="button" aria-label="Preview Classic Alarm">Preview</button>
+      </div>
+    </div>
+    <label for="alarmVolume">Notification volume <span id="alarmPercent"></span></label>
+    <input id="alarmVolume" type="range" min="0" max="100">
+    <div class="repeatRow">Repeat
+      <div class="tabs" id="alarmRepeats" role="group" aria-label="Number of plays">
+        <button value="1">1×</button><button value="3">3×</button><button value="5">5×</button>
+      </div>
+    </div>
+    <label class="muteRow">Mute timer sounds<input id="muteAlarm" type="checkbox" role="switch"></label>
+  </dialog>
   <dialog id="mixer" class="glass" aria-labelledby="mixTitle">
     <div class="heading">
       <h2 id="mixTitle">Ambient sounds</h2>
@@ -73,6 +114,41 @@
       <datalist id="subjects"></datalist>
       <div class="actions"><button type="button" onclick="editor.close()">Cancel</button><button class="primary">Save</button></div>
     </form>
+  </dialog>
+  <dialog class="glass study" id="taskDialog" aria-labelledby="taskHeading">
+    <form id="taskForm">
+      <h2 id="taskHeading">New task</h2>
+      <label>Title<input required pattern=".*\S.*" maxlength="100" name="titleText" placeholder="Review chapter 3"></label>
+      <label>Subject<input required pattern=".*\S.*" maxlength="36" name="topic" list="subjects"></label>
+      <label>Deadline (optional)<input type="date" name="deadline"></label>
+      <label>Priority<select name="priority"><option>High</option><option selected>Medium</option><option>Low</option></select></label>
+      <div class="actions"><button type="button" id="cancelTask">Cancel</button><button class="primary">Save task</button></div>
+    </form>
+  </dialog>
+  <dialog class="glass study" id="rating" aria-labelledby="ratingTitle">
+    <form id="review">
+      <h2 id="ratingTitle">How focused were you?</h2>
+      <div class="reviewStatus"><p>Session saved</p><button id="stopAlarm" type="button" hidden>Stop alarm</button></div>
+      <div id="choices"></div>
+      <fieldset id="taskReview" hidden disabled aria-describedby="reviewTaskName">
+        <legend>Did you complete your task?</legend>
+        <div id="reviewTaskName"></div>
+        <label>
+          <input type="radio" name="taskStatus" value="completed">
+          <span><b aria-hidden="true">✓</b> Yes, mark as completed</span>
+        </label>
+        <label>
+          <input type="radio" name="taskStatus" value="pending">
+          <span><b aria-hidden="true">⏳</b> No, continue later</span>
+        </label>
+      </fieldset>
+      <label>Session note (optional)<textarea maxlength="500" rows="3" placeholder="What helped you focus?"></textarea></label>
+      <div class="actions"><button type="button" id="skip">Skip</button><button class="primary">Save</button></div>
+    </form>
+  </dialog>
+  <dialog id="breakAlarm" class="glass" aria-labelledby="breakMessage">
+    <h2 id="breakMessage">Break complete!</h2>
+    <button class="primary" id="stopBreakAlarm">Stop alarm</button>
   </dialog>
   <output hidden></output>
 </body>

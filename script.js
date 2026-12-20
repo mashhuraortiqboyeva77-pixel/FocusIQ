@@ -1,4 +1,4 @@
-﻿const $ = selector => document.querySelector(selector);
+const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 const modes = all('#modes button');
 const pages = all('nav button');
@@ -14,9 +14,250 @@ const state = JSON.parse(read('focusIQ')) || {
   sessions:[], goal:120, sound:true, photo:0, blur:0, brightness:100, transparency:77
 };
 let page = 0;
+// Session timestamps are Unix milliseconds. Durations and away time are seconds.
+const newId = () => crypto.randomUUID?.() || Date.now()+'-'+Math.random().toString(36).slice(2);
+state.tasks ??= [];
+state.interrupted ??= [];
+state.autoTrack ??= true;
+state.desktopNotifications ??= false;
+// Older profiles already use state.sound for the timer's on/off setting.
+state.alarmTone ??= 'chime';
+state.alarmVolume ??= 75;
+state.alarmRepeats ??= 1;
+state.active ??= null;
+function session(start, seconds, subject, task = null) {
+  return {
+    session_id:newId(), task_id:task?.id ?? null, task_title:task?.title ?? '',
+    subject, start_time:start, end_time:null, planned_duration:seconds,
+    actual_duration:0, focus_rating:null, manual_distractions:0,
+    tab_away_count:0, time_away_seconds:0, completion_status:'active', session_note:''
+  };
+}
+// Keep the previous date and minutes fields for existing reports.
+for (const item of state.sessions) {
+  if (item.session_id) continue;
+  const seconds = item.minutes*60;
+  Object.assign(item,session(item.date-seconds*1000,seconds,item.subject),{
+    actual_duration:seconds,end_time:item.date,completion_status:'completed',legacy:true
+  });
+}
+if (!state.mode && !state.active && (state.end || state.remaining<duration())) {
+  const start = (state.end || Date.now()+state.remaining)-duration();
+  state.active = session(start,duration()/1000,state.subject);
+}
+
+function activeSeconds() {
+  const left = state.end ? state.end-Date.now() : state.remaining;
+  return Math.max(0,state.active.planned_duration-Math.max(0,left)/1000);
+}
+function closeAway() {
+  if (state.awaySince == null) return;
+  if (state.active && state.end) {
+    const elapsed = Math.max(0,Math.min(Date.now(),state.end)-state.awaySince);
+    state.active.time_away_seconds += elapsed/1000;
+  }
+  state.awaySince = null;
+}
+function visibility() {
+  if (!document.hidden) {
+    updateBell();
+    if (state.end && audio?.state !== 'running') prepareSound();
+  }
+  tick();
+  if (!state.active || !state.end || !state.autoTrack) return;
+  if (document.hidden) {
+    if (state.awaySince != null) return;
+    state.awaySince = Date.now();
+    state.active.tab_away_count++;
+  } else closeAway();
+  save();
+}
+function finishSession(complete) {
+  const item = state.active;
+  if (!item) return;
+  closeAway();
+  item.actual_duration = complete ? item.planned_duration : activeSeconds();
+  item.end_time = complete ? state.end : Date.now();
+  item.completion_status = complete ? 'completed' : 'interrupted';
+  state.active = null;
+  if (complete) {
+    // Record the timer once. The review only edits this saved session.
+    if (state.sessions.some(saved => saved.session_id === item.session_id)) return;
+    item.date = item.end_time;
+    item.minutes = item.actual_duration/60;
+    state.sessions.unshift(item);
+    requestAnimationFrame(() => reviewSession(item));
+  } else if (item.actual_duration>0) state.interrupted.unshift(item);
+}
+
+const ratings = ['😵 Very distracted','😕 Distracted','😐 Average','🙂 Focused','🤩 Deep focus'];
+function reviewSession(item) {
+  const dialog = $('#rating');
+  const form = $('#review');
+  const task = item.task_id && state.tasks.find(task => task.id === item.task_id);
+  const question = $('#taskReview');
+  form.reset();
+  question.hidden = question.disabled = !task;
+  $('#reviewTaskName').textContent = task?.title ?? '';
+  $('#choices').replaceChildren();
+  ratings.forEach((text,i) => {
+    const label = document.createElement('label');
+    label.innerHTML = '<input type="radio" name="score" value="'+(i+1)+'"><span>'+text+'</span>';
+    $('#choices').append(label);
+  });
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!dialog.open) return;
+    item.focus_rating = Number(form.elements.score.value) || null;
+    item.session_note = form.querySelector('textarea').value.trim();
+    const answer = form.elements.taskStatus.value;
+    if (task && answer) setTaskDone(task, answer === 'completed');
+    dialog.close();
+    render();
+  };
+  $('#skip').onclick = () => dialog.close();
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+$('#manual').onclick = () => {
+  tick();
+  if (!state.active || !state.end) return;
+  $('#manual b').textContent = ++state.active.manual_distractions;
+  save();
+};
+$('#auto').onchange = event => {
+  closeAway();
+  state.autoTrack = event.target.checked;
+  save();
+};
+function trackingUI() {
+  $('#tracking').hidden = state.mode!==0;
+  $('#manual').disabled = !state.active || !state.end;
+  $('#manual b').textContent = state.active?.manual_distractions ?? 0;
+  $('#auto').checked = state.autoTrack;
+  $('#taskName').hidden = !state.active?.task_id;
+  $('#taskName').textContent = state.active?.task_title || '';
+}
+
+// Derive task totals from session records so pausing or reloading never double-counts.
+let completedFilter = false;
+function elapsedText(seconds) {
+  const whole = Math.floor(seconds);
+  return whole<60 ? whole+' s' : format(Math.floor(whole/60))+' '+whole%60+' s';
+}
+function updateTotals() {
+  const totals = new Map();
+  function add(id,seconds) {
+    if (id) totals.set(id,(totals.get(id)||0)+seconds);
+  }
+  for (const item of [...state.sessions,...state.interrupted]) add(item.task_id,item.actual_duration);
+  if (state.active) add(state.active.task_id,activeSeconds());
+  for (const element of all('[data-total]')) {
+    element.textContent = elapsedText(totals.get(element.dataset.total)||0)+' spent';
+  }
+}
+setInterval(() => { if (page===3 && state.end) updateTotals(); },1000);
+function editTask(task) {
+  const form = $('#taskForm');
+  const fields = form.elements;
+  $('#taskHeading').textContent = task ? 'Edit task' : 'New task';
+  $('#subjects').replaceChildren(...state.subjects.map(name => new Option(name,name)));
+  fields.titleText.value = task?.title || '';
+  fields.topic.value = task?.subject || state.subject;
+  fields.deadline.value = task?.deadline || '';
+  fields.priority.value = task?.priority || 'Medium';
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = {
+      title:fields.titleText.value.trim(), subject:fields.topic.value.trim(),
+      deadline:fields.deadline.value, priority:fields.priority.value
+    };
+    if (!data.title || !data.subject) return;
+    if (!state.subjects.includes(data.subject)) state.subjects.push(data.subject);
+    if (task) {
+      Object.assign(task,data);
+      if (state.active?.task_id===task.id) {
+        state.active.task_title = task.title;
+        state.active.subject = state.subject = task.subject;
+      }
+    } else {
+      state.tasks.unshift({...data,id:newId(),done:false});
+      completedFilter = false;
+    }
+    $('#taskDialog').close();
+    render();
+  };
+  $('#taskDialog').showModal();
+}
+$('#addTask').onclick = () => editTask();
+$('#cancelTask').onclick = () => $('#taskDialog').close();
+all('#filters button').forEach((button,i) => button.onclick = () => {
+  completedFilter = i===1;
+  showTasks();
+});
+function startTask(task) {
+  if (state.active?.task_id === task.id) {
+    page = 0;
+    if (state.end) render();
+    else $('#start').click();
+    return;
+  }
+  if ((state.active || state.end || state.remaining<duration()) &&
+      !confirm('End the current timer and start this task? Focus time will be kept.')) return;
+  reset(0);
+  state.subject = task.subject;
+  state.active = session(Date.now(),duration()/1000,task.subject,task);
+  page = 0;
+  $('#start').click();
+}
+// Both the checkbox and the session review change only the task's status.
+function setTaskDone(task, done) {
+  if (task.done === done) return;
+  task.done = done;
+  if (done) notify('Task completed', true);
+}
+function showTasks() {
+  select(all('#filters button'),Number(completedFilter));
+  const list = $('#taskList');
+  list.replaceChildren();
+  for (const task of state.tasks.filter(task => task.done===completedFilter)) {
+    const entry = document.createElement('article');
+    entry.innerHTML = `<div class="taskLine"><input type="checkbox"><b></b><small></small></div>
+      <p></p><div class="taskLine"><span></span><button>Focus</button><button>Edit</button><button>Delete</button></div>`;
+    const get = selector => entry.querySelector(selector);
+    get('b').textContent = task.title;
+    get('p').textContent = task.subject + (task.deadline ? ' · Due '+task.deadline : '');
+    get('small').className = get('small').textContent = task.priority;
+    get('span').dataset.total = task.id;
+    const check = get('input');
+    check.checked = task.done;
+    check.setAttribute('aria-label',(task.done?'Reopen ':'Complete ')+task.title);
+    check.onchange = () => {
+      if (state.active?.task_id===task.id) reset();
+      setTaskDone(task, check.checked);
+      render();
+    };
+    const [focus,edit,remove] = entry.querySelectorAll('button');
+    focus.hidden = task.done;
+    if (state.active?.task_id===task.id) focus.textContent = state.end?'Timer':'Resume';
+    focus.onclick = () => startTask(task);
+    edit.onclick = () => editTask(task);
+    remove.onclick = () => {
+      if (!confirm('Delete “'+task.title+'”? Past sessions will be kept.')) return;
+      if (state.active?.task_id===task.id) reset();
+      state.tasks = state.tasks.filter(other => other!==task);
+      render();
+    };
+    list.append(entry);
+  }
+  if (!list.children.length) list.textContent = completedFilter?'No completed tasks yet.':'No pending tasks.';
+  updateTotals();
+}
+
 let messageTimeout;
-function notify(text) {
+function notify(text, success = false) {
   const box = $('output');
+  box.classList.toggle('success', success);
   box.textContent = text;
   box.hidden = false;
   clearTimeout(messageTimeout);
@@ -46,32 +287,287 @@ $('#full').onclick = async () => {
   } catch { notify('Fullscreen is unavailable in this browser.'); }
 };
 
-let audio;
-function prepareSound() {
-  if (!state.sound || !window.AudioContext) return;
-  audio ??= new AudioContext();
-  audio.resume();
+// The timer has its own audio clock. The ambient mixer can pause independently.
+let audio, alarm, preview, deadlineTimer;
+function canPlayTimerSound() {
+  return state.sound && state.alarmVolume > 0;
 }
-function chime() {
-  if (!audio || !state.sound) return;
-  [523,659,784].forEach((frequency,i) => {
-    const tone = audio.createOscillator();
-    const volume = audio.createGain();
-    const at = audio.currentTime + i*.16;
-    tone.frequency.value = frequency;
-    volume.gain.setValueAtTime(.12,at);
-    volume.gain.exponentialRampToValueAtTime(.001,at+1);
-    tone.connect(volume).connect(audio.destination);
-    tone.start(at);
-    tone.stop(at+1);
+function prepareSound() {
+  if (!canPlayTimerSound() || !window.AudioContext) return;
+  try {
+    if (!audio || audio.state === 'closed') {
+      audio = new AudioContext();
+      audio.onstatechange = () => {
+        if (audio.state === 'running') syncAlarm();
+      };
+    }
+    // Call resume directly from the Start/Resume gesture, before any async work.
+    audio.resume().catch(() => notify('Allow audio in this browser to hear timer alerts.'));
+  } catch {
+    notify('Timer sound is unavailable in this browser.');
+  }
+}
+
+// Original sound recipes. Each note is [start in seconds, frequency, level].
+// The partials describe the frequency ratio, strength and decay of each overtone.
+const timerSounds = {
+  chime: {
+    length:1.75,
+    notes:[[0,659.25,.18],[.24,987.77,.13],[.52,1318.51,.10]],
+    partials:[[1,1,3.1],[2.01,.17,6],[2.76,.10,8],[4.08,.04,13]]
+  },
+  piano: {
+    length:1.85,
+    notes:[[0,146.83,.13],[.05,293.66,.15],[.31,369.99,.16],[.58,440,.17],
+           [.94,554.37,.14],[1.28,220,.10],[1.28,440,.16]],
+    partials:[[1,.78,2.4],[1.002,.22,2.7],[2.001,.43,4],[3.004,.2,6],
+              [4.01,.11,9],[5.02,.08,16],[7.04,.05,30]]
+  },
+  classic: {
+    length:.155,
+    notes:[[0,880,.21],[.21,1174.66,.21],[.6,880,.21],[.81,1174.66,.21]],
+    partials:[[1,1,.65],[3,.27,1],[5,.12,2]]
+  }
+};
+
+// Synthesize once per sound. Previews and alarms share the same audio samples.
+const soundBuffers = new Map();
+function soundBuffer(name) {
+  if (soundBuffers.has(name)) return soundBuffers.get(name);
+  const {notes,partials,length} = timerSounds[name];
+  const rate = audio.sampleRate;
+  const seconds = notes[notes.length-1][0] + length;
+  const buffer = audio.createBuffer(1,Math.ceil(rate*seconds),rate);
+  const samples = buffer.getChannelData(0);
+  for (const [offset,frequency,level] of notes) {
+    const first = Math.floor(offset*rate);
+    for (let i=0; i<length*rate; i++) {
+      const t = i/rate;
+      const phase = 2*Math.PI*frequency*t;
+      // Short attack and release avoid clicks at either end of each note.
+      const envelope = Math.min(1,t/.005,(length-t)/.025);
+      let sample = 0;
+      for (const [ratio,strength,decay] of partials) {
+        sample += strength*Math.sin(phase*ratio)*Math.exp(-decay*t);
+      }
+      samples[first+i] += level*envelope*sample;
+    }
+  }
+  soundBuffers.set(name,buffer);
+  return buffer;
+}
+
+function queueSound(name, count, deadline) {
+  const buffer = soundBuffer(name);
+  const gain = audio.createGain();
+  gain.gain.value = state.alarmVolume/100;
+  gain.connect(audio.destination);
+  const start = audio.currentTime + Math.max(0,deadline-Date.now())/1000;
+  const sources = [];
+  // Schedule every repeat on the audio clock before the tab can be throttled.
+  for (let i=0; i<count; i++) {
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.connect(gain);
+    source.start(start + i*(buffer.duration+.55));
+    sources.push(source);
+  }
+  return {start,sources,gain};
+}
+
+function silence(playback) {
+  if (!playback) return;
+  for (const source of playback.sources) {
+    source.onended = null;
+    source.stop();
+    source.disconnect();
+  }
+  playback.gain.disconnect();
+}
+
+function stopAlarm() {
+  silence(alarm);
+  alarm = null;
+  $('#stopAlarm').hidden = true;
+  if ($('#breakAlarm').open) $('#breakAlarm').close();
+}
+$('#stopAlarm').onclick = $('#stopBreakAlarm').onclick = stopAlarm;
+$('#rating').onclose = $('#breakAlarm').onclose = () => {
+  if (!state.end) stopAlarm();
+};
+
+function scheduleAlarm(deadline) {
+  stopPreview();
+  stopAlarm();
+  if (!canPlayTimerSound() || !audio || audio.state === 'closed') return;
+  const scheduled = queueSound(state.alarmTone,state.alarmRepeats,deadline);
+  alarm = scheduled;
+  scheduled.sources.forEach((source,index) => {
+    source.onended = () => {
+      if (alarm !== scheduled) return;
+      if (index === scheduled.sources.length-1) stopAlarm();
+      // Wake the UI if the deadline timeout was throttled.
+      if (index === 0 && state.end === deadline) tick();
+    };
   });
 }
-$('#sound').onclick = () => {
-  state.sound = !state.sound;
-  render();
+
+function syncAlarm() {
+  // An interrupted audio clock can lag behind wall time. Never replay a
+  // chime that has already started, even if the page wakes up much later.
+  if (!state.end || !alarm || audio.currentTime >= alarm.start) return;
+  const secondsLeft = Math.max(0,state.end-Date.now())/1000;
+  const drift = alarm.start - audio.currentTime - secondsLeft;
+  if (Math.abs(drift) > .25 && (audio.state === 'running' || !secondsLeft)) {
+    scheduleAlarm(state.end);
+  }
+}
+
+function armTimer() {
   prepareSound();
-  chime();
+  scheduleAlarm(state.end);
+  clearTimeout(deadlineTimer);
+  deadlineTimer = setTimeout(tick, Math.max(0,state.end-Date.now()));
+}
+
+// Timer sound preferences are saved immediately, independently of the mixer.
+const soundDialog = $('#soundSettings');
+const toneRows = all('.soundRow');
+const repeatButtons = all('#alarmRepeats button');
+function updateSoundSettings() {
+  $('#sound').innerHTML = icon('M2 9h5l5-5v16l-5-5H2z '+(canPlayTimerSound() ?
+    'M16 8q4 4 0 8 M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6'));
+  $('#muteAlarm').checked = !state.sound;
+  $('#alarmVolume').value = state.alarmVolume;
+  $('#alarmPercent').textContent = state.alarmVolume+'%';
+  select(repeatButtons,repeatButtons.findIndex(button => +button.value === state.alarmRepeats));
+  for (const row of toneRows) {
+    const radio = row.querySelector('input');
+    const button = row.querySelector('button');
+    const active = preview?.name === radio.value;
+    radio.checked = state.alarmTone === radio.value;
+    button.disabled = !canPlayTimerSound();
+    button.innerHTML = active ? icon('M5 5h14v14H5z','currentColor')+'Stop' :
+      icon('M6 4l14 8-14 8z','currentColor')+'Preview';
+    button.setAttribute('aria-label',(active?'Stop preview of ':'Preview ')+radio.labels[0].textContent);
+  }
+}
+function stopPreview() {
+  if (!preview) return;
+  silence(preview);
+  preview = null;
+  updateSoundSettings();
+}
+function previewTone(name) {
+  const sameSound = preview?.name === name;
+  stopPreview();
+  if (sameSound || !canPlayTimerSound()) return;
+  prepareSound();
+  if (!audio || audio.state === 'closed' || (alarm && audio.currentTime >= alarm.start)) return;
+  preview = queueSound(name,1,0);
+  preview.name = name;
+  const source = preview.sources[0];
+  // A preview must never cover the real timer, even if the page is hidden.
+  if (alarm) source.stop(alarm.start);
+  source.onended = () => {
+    if (preview?.sources[0] === source) stopPreview();
+  };
+  updateSoundSettings();
+}
+function changeSound(volumeOnly = false) {
+  if (!canPlayTimerSound()) {
+    stopPreview();
+    stopAlarm();
+  } else if (volumeOnly && (alarm || preview)) {
+    for (const item of [alarm,preview]) {
+      if (item) item.gain.gain.setTargetAtTime(state.alarmVolume/100,audio.currentTime,.015);
+    }
+  } else {
+    stopPreview();
+    if (state.end > Date.now() && (!alarm || audio.currentTime < alarm.start)) {
+      prepareSound();
+      scheduleAlarm(state.end);
+    }
+  }
+  updateSoundSettings();
+  save();
+}
+$('#sound').onclick = () => soundDialog.showModal();
+$('#closeSound').onclick = () => soundDialog.close();
+soundDialog.onclose = stopPreview;
+soundDialog.onclick = event => {
+  if (event.target === soundDialog && !soundDialog.matches(':hover')) soundDialog.close();
 };
+for (const row of toneRows) {
+  const radio = row.querySelector('input');
+  radio.onchange = () => {
+    state.alarmTone = radio.value;
+    changeSound();
+  };
+  row.querySelector('button').onclick = () => previewTone(radio.value);
+}
+for (const button of repeatButtons) {
+  button.onclick = () => {
+    state.alarmRepeats = Number(button.value);
+    changeSound();
+  };
+}
+$('#alarmVolume').oninput = event => {
+  state.alarmVolume = event.target.valueAsNumber;
+  changeSound(true);
+};
+$('#muteAlarm').onchange = event => {
+  state.sound = !event.target.checked;
+  changeSound();
+};
+updateSoundSettings();
+
+// Desktop alerts are opt-in. The browser prompt only follows a bell click.
+const bell = $('#notifications');
+function notificationsEnabled() {
+  return state.desktopNotifications && window.Notification?.permission === 'granted';
+}
+function updateBell() {
+  const enabled = notificationsEnabled();
+  bell.setAttribute('aria-pressed',enabled);
+  bell.title = enabled ? 'Disable desktop notifications' : 'Enable desktop notifications';
+  bell.innerHTML = icon('M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7 M10 20q2 3 4 0'+
+    (enabled ? '' : ' M3 3l18 18'));
+}
+bell.onclick = async () => {
+  if (!window.isSecureContext || !window.Notification) {
+    notify('Desktop notifications need a supported browser and HTTPS or localhost.');
+    return;
+  }
+  bell.disabled = true;
+  try {
+    const enable = !notificationsEnabled();
+    let permission = Notification.permission;
+    if (permission === 'default') permission = await Notification.requestPermission();
+    state.desktopNotifications = enable && permission === 'granted';
+    if (permission === 'denied') notify('Allow notifications in your browser’s site settings first.');
+    else notify(notificationsEnabled() ? 'Desktop notifications on' : 'Desktop notifications off');
+    save();
+  } catch {
+    notify('Desktop notifications are unavailable in this browser.');
+  } finally {
+    bell.disabled = false;
+    updateBell();
+  }
+};
+function notifyFocusComplete() {
+  if (!notificationsEnabled()) return;
+  try {
+    const alert = new Notification('FocusIQ', {
+      body:'Focus session completed! Time for a break.',
+      tag:'focusiq-'+state.end, silent:true
+    });
+    alert.onclick = () => { window.focus(); alert.close(); };
+  } catch {
+    // Some mobile browsers expose Notification but disallow its constructor.
+    notify('Focus complete! Desktop notifications are unavailable here.');
+  }
+}
 
 function select(buttons,index) {
   buttons.forEach((button,i) => {
@@ -81,6 +577,23 @@ function select(buttons,index) {
 }
 function duration() { return state.minutes[state.mode]*60000; }
 function reset(mode = state.mode) {
+  clearTimeout(deadlineTimer);
+  const complete = state.end > 0 && state.end <= Date.now();
+  if (complete) {
+    // Let the scheduled audio finish unless the user stops or dismisses it.
+    stopPreview();
+    if (alarm && audio.state !== 'running') prepareSound();
+    syncAlarm();
+    const message = modes[state.mode].textContent+' complete!';
+    if (state.mode === 0) {
+      $('#stopAlarm').hidden = !alarm;
+      notifyFocusComplete();
+    } else if (alarm) {
+      $('#breakMessage').textContent = message;
+      $('#breakAlarm').showModal();
+    } else notify(message);
+  } else stopAlarm();
+  finishSession(complete);
   state.mode = (mode+3)%3;
   state.end = 0;
   state.remaining = duration();
@@ -106,19 +619,15 @@ $('#timer').ontouchend = event => {
   }
 };
 
-// The interval only refreshes the display. The deadline determines elapsed time.
+// Both the interval and the deadline callback use the same wall-clock timestamp.
 function tick() {
   if (state.end) {
     state.remaining = state.end-Date.now();
     if (state.remaining<=0) {
-      if (state.mode===0) {
-        state.sessions.unshift({date:state.end, subject:state.subject, minutes:state.minutes[0]});
-      }
-      notify(modes[state.mode].textContent+' complete!');
       reset();
-      chime();
       return;
     }
+    syncAlarm();
   }
   const seconds = Math.ceil(state.remaining/1000);
   const time = [Math.floor(seconds/60),seconds%60].map(n => String(n).padStart(2,'0')).join(':');
@@ -126,14 +635,25 @@ function tick() {
   document.title = time+' · FocusIQ';
 }
 $('#start').onclick = () => {
-  prepareSound();
   if (state.end) {
     tick();
+    if (!state.end) return;
+    clearTimeout(deadlineTimer);
+    stopAlarm();
+    closeAway();
     state.end = 0;
-  } else state.end = Date.now()+state.remaining;
+  } else {
+    if (!state.mode) state.active ??= session(Date.now(),duration()/1000,state.subject);
+    state.end = Date.now()+state.remaining;
+    armTimer();
+  }
   render();
 };
-document.addEventListener('visibilitychange',tick);
+document.addEventListener('visibilitychange',visibility);
+// A restored timer may need another gesture to unlock audio after a reload.
+document.addEventListener('click', () => {
+  if (state.end && audio?.state === 'suspended') prepareSound();
+}, true);
 setInterval(tick,250);
 
 // Shared editor for duration, daily goal and subjects.
@@ -147,7 +667,7 @@ function edit(title,current,apply,max) {
   input.setAttribute('list',max ? '' : 'subjects');
   $('#subjects').replaceChildren(...state.subjects.map(name => new Option(name,name)));
   input.value = current;
-  $('form').onsubmit = event => {
+  $('#editor form').onsubmit = event => {
     event.preventDefault();
     if (!input.value.trim()) return;
     $('#editor').close();
@@ -164,6 +684,7 @@ $('#time').onclick = () => edit('Duration in minutes',state.minutes[state.mode],
 $('#goal').onclick = () => edit('Daily goal in minutes',state.goal,value => state.goal = value,1440);
 $('#subject').onclick = () => edit('Choose or type a subject',state.subject,value => {
   state.subject = value;
+  if (state.active) state.active.subject = value;
   if (!state.subjects.includes(value)) state.subjects.push(value);
 });
 
@@ -189,14 +710,22 @@ function progress() {
   const total = list => list.reduce((sum,item) => sum+item.minutes,0);
   const studied = total(sessions.filter(item => day(item.date)===today));
   $('#goal span').textContent = format(studied)+' / '+format(state.goal);
-  $('progress').max = state.goal;
-  $('progress').value = studied;
-  if (!page) return;
+  $('#goal progress').max = state.goal;
+  $('#goal progress').value = studied;
+  const done = state.tasks.filter(task => task.done).length;
+  const taskCount = done+' of '+state.tasks.length;
+  $('#taskSummary').textContent = taskCount+' completed';
+  $('#taskProgress').max = state.tasks.length || 1;
+  $('#taskProgress').value = done;
+  if (!page || page===3) return;
   $('#stats').innerHTML = '<h2>'+pages[page].textContent+'</h2>';
   if (page===1) {
     row('Today',format(studied));
     row('All time',format(total(sessions)));
     row('Focus sessions',sessions.length);
+    if (state.tasks.length) row('Tasks completed',taskCount);
+    const rated = sessions.filter(item => item.focus_rating);
+    if (rated.length) row('Average focus',(rated.reduce((n,item) => n+item.focus_rating,0)/rated.length).toFixed(1)+' / 5');
     for (const subject of state.subjects) {
       const minutes = total(sessions.filter(item => item.subject===subject));
       if (minutes) row(subject,format(minutes));
@@ -206,6 +735,16 @@ function progress() {
   } else {
     for (const item of sessions) {
       row(item.subject+' · '+new Date(item.date).toLocaleString([], {dateStyle:'short',timeStyle:'short'}),format(item.minutes));
+      if (item.legacy) continue;
+      const details = document.createElement('p');
+      details.className = 'historyDetails';
+      details.textContent = [
+        item.task_title, ratings[item.focus_rating-1],
+        item.manual_distractions+' manual distractions',
+        item.tab_away_count+' tab switches ('+elapsedText(item.time_away_seconds)+' away)',
+        item.session_note
+      ].filter(Boolean).join(' \u00b7 ');
+      $('#stats').append(details);
     }
   }
 }
@@ -216,11 +755,11 @@ function render() {
   select(modes,state.mode);
   select(all('#dots button'),state.mode);
   $('#timer').hidden = page!==0;
-  $('#stats').hidden = !page;
+  $('#stats').hidden = page!==1 && page!==2;
+  $('#tasks').hidden = page!==3;
+  trackingUI();
+  if (page===3) showTasks();
   $('#subject span').textContent = state.subject;
-  $('#sound').setAttribute('aria-pressed',state.sound);
-  $('#sound').innerHTML = icon('M2 9h5l5-5v16l-5-5H2z '+(state.sound ?
-    'M16 8q4 4 0 8 M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6'));
   $('#start').innerHTML = state.end ? icon('M6 5h4v14H6z M14 5h4v14h-4z','currentColor')+'Pause' :
     icon('M6 4l14 8-14 8z','currentColor')+(state.remaining===duration() ? 'Start' : 'Resume');
   tick();
@@ -229,7 +768,7 @@ function render() {
 }
 
 // Background preferences and local image upload.
-const sliders = all('input[type=range]');
+const sliders = all('#background input[type=range]');
 function appearance() {
   select(photos,state.photo);
   $('#scene').style.backgroundImage = photos[state.photo].style.backgroundImage;
@@ -286,6 +825,8 @@ if (photo) customPhoto(photo);
 else if (state.photo===3) state.photo=0;
 appearance();
 render();
+if (state.end) armTimer();
+visibility();
 
 // Ambient sounds have their own audio context, independent of the timer.
 const tracks = [
